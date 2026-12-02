@@ -29,7 +29,7 @@ import pandas as pd
 
 from model import MODEL_FEATURES, feature_contrast
 
-DEFAULT_MODEL = "gemini-3.1-flash-lite"
+DEFAULT_MODEL = "openai/gpt-oss-20b"
 
 SYSTEM_PROMPT = """You are an analyst assistant for an electricity distribution
 company's smart-meter monitoring team. Answer ONLY from the JSON context you are
@@ -55,15 +55,20 @@ def _secret(name: str) -> str | None:
 def llm_status() -> tuple[bool, str]:
     """(available, human-readable reason)."""
     try:
-        import langchain_google_genai  # noqa: F401
+        import langchain_groq  # noqa: F401
     except ImportError:
-        return False, ("Optional packages not installed. Run "
-                       "`pip install -r requirements-llm.txt` to enable the assistant.")
-    if not (_secret("GOOGLE_API_KEY") or _secret("GEMINI_API_KEY")):
-        return False, ("No API key found. Set GOOGLE_API_KEY as an environment variable "
-                       "or in .streamlit/secrets.toml (see README).")
-    return True, "ready"
+        return False, (
+            "Optional packages not installed. "
+            "Run `pip install -r requirements-llm.txt`."
+        )
 
+    if not _secret("GROQ_API_KEY"):
+        return False, (
+            "No Groq API key found. Set GROQ_API_KEY "
+            "as an environment variable or in Streamlit secrets."
+        )
+
+    return True, "ready"
 
 # ------------------------------------------------------- scoped "tools" ---
 def summarise_overall(scored: pd.DataFrame) -> dict[str, Any]:
@@ -134,20 +139,34 @@ def build_context(scored: pd.DataFrame, metrics: dict | None,
 
 
 # -------------------------------------------------------------- the call ---
+
 def ask(question: str, context: dict[str, Any]) -> str:
-    """Send one question plus the compact context to Gemini via LangChain."""
+    """Send one question plus compact context to Groq via LangChain."""
     ok, reason = llm_status()
     if not ok:
         raise RuntimeError(reason)
-    from langchain_core.messages import HumanMessage, SystemMessage
-    from langchain_google_genai import ChatGoogleGenerativeAI
 
-    llm = ChatGoogleGenerativeAI(
-        model=_secret("GEMINI_MODEL") or DEFAULT_MODEL,
-        google_api_key=_secret("GOOGLE_API_KEY") or _secret("GEMINI_API_KEY"),
-        temperature=0.2, max_retries=1, timeout=60)
-    msg = [SystemMessage(content=SYSTEM_PROMPT),
-           HumanMessage(content=f"CONTEXT (JSON):\n{json.dumps(context, default=str)}\n\n"
-                                f"QUESTION: {question}")]
+    from langchain_core.messages import HumanMessage, SystemMessage
+    from langchain_groq import ChatGroq
+
+    llm = ChatGroq(
+        model=_secret("GROQ_MODEL") or DEFAULT_MODEL,
+        api_key=_secret("GROQ_API_KEY"),
+        temperature=0.2,
+        max_retries=1,
+        timeout=60,
+    )
+
+    msg = [
+        SystemMessage(content=SYSTEM_PROMPT),
+        HumanMessage(
+            content=(
+                f"CONTEXT (JSON):\n"
+                f"{json.dumps(context, default=str)}\n\n"
+                f"QUESTION: {question}"
+            )
+        ),
+    ]
+
     resp = llm.invoke(msg)
-    return str(resp.text)
+    return str(resp.content)
