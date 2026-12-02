@@ -1,0 +1,6 @@
+# Extra dependencies for the CONS_NO/FLAG supervised pipeline
+# (theft_detection/). Installed separately from requirements.txt so the
+# original synthetic/Isolation Forest app keeps its minimal dependency set.
+-r requirements.txt
+xgboost>=2.0
+shap>=0.45
